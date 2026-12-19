@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Targeted visibility only. No uses-permission declarations. -->
+    <queries>
+        <package android:name="com.puneetlj.box" />
+        <package android:name="com.vlite.sdk" />
+        <package android:name="com.android.systemui" />
+        <package android:name="com.zeekr.systemui.extend" />
+        <package android:name="com.geely.pma.settings" />
+        <package android:name="ecarx.launcher3" />
+        <package android:name="com.ecarx.btphone" />
+        <package android:name="android" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application android:label="Z-Cluster Inspector" android:icon="@drawable/ic_inspector" android:theme="@style/AppTheme"
+        android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

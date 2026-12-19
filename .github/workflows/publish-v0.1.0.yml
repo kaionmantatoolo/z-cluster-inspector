@@ -1,0 +1,37 @@
+name: Publish v0.1.0 APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'downloads/Z-Cluster-Inspector-v0.1.0-HK-RHD.apk'
+      - '.github/workflows/publish-v0.1.0.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-v0.1.0
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify prebuilt APK
+        working-directory: downloads
+        run: sha256sum -c SHA256SUMS
+      - name: Publish verified prebuilt APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          gh release create v0.1.0 \
+            "downloads/Z-Cluster-Inspector-v0.1.0-HK-RHD.apk" \
+            "downloads/SHA256SUMS" \
+            "TEST_RESULTS.md" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Z-Cluster Inspector v0.1.0 — HK RHD Edition" \
+            --prerelease \
+            --notes "Initial read-only diagnostic POC. APK compiled and signature verified; no vehicle/emulator runtime test yet. For parked testing only. See TEST_RESULTS.md and README before installing. No manifest permissions. No firmware modifications, overlays, or vehicle controls."
