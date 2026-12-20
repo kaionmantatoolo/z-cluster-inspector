@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         }
         addText(content, "Z-CLUSTER", 14f, accent, true)
         addText(content, "Inspector", 34f, text, true)
-        addText(content, "HK RHD Edition • 0.1.0", 16f, muted)
+        addText(content, "HK RHD Edition • 0.2.0", 16f, muted)
         addText(content, "Zeekr 7X / OS 2.1.2 · Read-only diagnostics", 15f, muted)
         val controls = card()
         addText(controls, "Capture setup", 20f, text, true)
@@ -183,6 +183,21 @@ class MainActivity : Activity() {
         }
         addText(summary, "Package discovery", 16f, accent, true)
         addText(summary, packages?.optJSONArray("relevantPackages")?.let { "${it.length()} relevant visible packages" } ?: "Unavailable", 15f, text)
+        addText(summary, "Navigation SDK discovery", 16f, accent, true)
+        val navigation = r.optJSONObject("navigationDiscovery")
+        val hints = navigation?.optJSONArray("providerSummary")
+        if (hints == null) addText(summary, "Unavailable", 15f, muted)
+        else {
+            addText(summary, "${navigation?.optInt("inspectedCount") ?: 0} packages inspected · ${hints.length()} provider hints", 15f, text)
+            if (hints.length() == 0) addText(summary, "No visible identifiers; embedded SDKs may be hidden.", 14f, muted)
+            for (i in 0 until hints.length()) {
+                val item = hints.optJSONObject(i) ?: continue
+                addText(summary, item.optString("provider") + " — identifier hint only", 14f, accent)
+                val names = item.optJSONArray("packages") ?: continue
+                for (j in 0 until names.length()) addText(summary, names.optString(j), 13f, muted)
+            }
+            if (navigation?.optString("status") != "ok") addText(summary, "Partial scan; see JSON for limits/errors.", 14f, muted)
+        }
         addText(summary, "Permission audit", 16f, accent, true)
         addText(summary, permissions?.optJSONArray("declaredPermissions")?.let { "${it.length()} declared permissions" } ?: "Manifest unavailable", 15f, text)
         addText(summary, "Framework presence", 16f, accent, true)
@@ -203,7 +218,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "zcluster-inspector-" + System.currentTimeMillis() + ".json")
+                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.0-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
             }, EXPORT_REQUEST)
         } catch (_: Exception) {
             pendingExport = null
@@ -258,6 +273,7 @@ class MainActivity : Activity() {
         scenario.isEnabled = !scanning
     }
 
+    private fun rSafeScenario(value: String) = value.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
     private fun addText(parent: LinearLayout, value: String, size: Float, color: Int, bold: Boolean = false): TextView {
         return TextView(this).apply {

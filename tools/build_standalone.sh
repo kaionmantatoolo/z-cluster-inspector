@@ -23,7 +23,7 @@ t.write(sys.argv[1],encoding='utf-8',xml_declaration=True)
 PY
 "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o "$OUT/resources.zip"
 "$BUILD_TOOLS/aapt2" link -o "$OUT/base.apk" -I "$ANDROID_JAR" --manifest "$OUT/AndroidManifest.xml" \
-  --min-sdk-version 28 --target-sdk-version 35 --version-code 1 --version-name 0.1.0 "$OUT/resources.zip"
+  --min-sdk-version 28 --target-sdk-version 35 --version-code 2 --version-name 0.2.0 "$OUT/resources.zip"
 java -cp "$GRADLE_HOME/lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 17 -classpath "$ANDROID_JAR:$STD" \
   -d "$OUT/classes" app/src/main/java/io/zcluster/inspector/*.kt
@@ -41,6 +41,6 @@ if [[ ! -f "$KEY" ]]; then
     -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=Z-Cluster Local Test'
 fi
 "$BUILD_TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias zcluster --v2-signing-enabled true --v3-signing-enabled true --out "$OUT/Z-Cluster-Inspector-v0.1.0-HK-RHD.apk" "$OUT/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT/Z-Cluster-Inspector-v0.1.0-HK-RHD.apk"
-"$BUILD_TOOLS/aapt2" dump badging "$OUT/Z-Cluster-Inspector-v0.1.0-HK-RHD.apk"
+  --ks-key-alias zcluster --v2-signing-enabled true --v3-signing-enabled true --out "$OUT/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk" "$OUT/aligned.apk"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk"
+"$BUILD_TOOLS/aapt2" dump badging "$OUT/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk"

@@ -25,4 +25,26 @@ class DiscoveryPolicyTest {
         assertEquals(512, DiscoveryPolicy.safeText("x".repeat(600))!!.length)
         assertNull(DiscoveryPolicy.safeText(null))
     }
+
+    @Test fun identifiesProviderNamespaces() {
+        assertEquals(listOf("Mapbox"), DiscoveryPolicy.providerHints("com.mapbox.navigation.core.NavigationService"))
+        assertEquals(listOf("HERE"), DiscoveryPolicy.providerHints("com.here.sdk.SomeClass"))
+        assertEquals(listOf("MapLibre"), DiscoveryPolicy.providerHints("org.maplibre.android"))
+        assertEquals(listOf("TomTom"), DiscoveryPolicy.providerHints("com.tomtom.maps"))
+        assertEquals(listOf("AutoNavi/AMap"), DiscoveryPolicy.providerHints("com.autonavi.minimap"))
+        assertEquals(listOf("Horizon Nav"), DiscoveryPolicy.providerHints("com.headunit.nav.public"))
+    }
+
+    @Test fun avoidsIncidentalProviderNames() {
+        assertTrue(DiscoveryPolicy.providerHints("com.vendor.somewhere").isEmpty())
+        assertTrue(DiscoveryPolicy.providerHints("com.mapboxfake").isEmpty())
+        assertTrue(DiscoveryPolicy.providerHints("com.vendor.navi3").isEmpty())
+    }
+
+    @Test fun navigationScopeIncludesHintsWithoutClaimingProvider() {
+        assertTrue(DiscoveryPolicy.navigationCandidate("com.vendor.navi3"))
+        assertTrue(DiscoveryPolicy.navigationCandidate("com.vendor.navigation"))
+        assertTrue(DiscoveryPolicy.navigationCandidate("com.here.app.maps"))
+        assertFalse(DiscoveryPolicy.navigationCandidate("com.whatsapp"))
+    }
 }

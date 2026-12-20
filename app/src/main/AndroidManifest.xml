@@ -14,6 +14,33 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.here.app.maps" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.waze" />
+        <package android:name="com.headunit.nav.public" />
+        <package android:name="com.headunit.nav.play" />
+        <package android:name="com.tomtom.gplay.navapp" />
+        <package android:name="com.autonavi.minimap" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="google.navigation" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.NAVIGATE" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="androidx.car.app.CarAppService" />
+            <category android:name="androidx.car.app.category.NAVIGATION" />
+        </intent>
+        <intent>
+            <action android:name="androidx.car.app.CarAppService" />
+            <category android:name="androidx.car.app.category.FEATURE_CLUSTER" />
+        </intent>
     </queries>
     <application android:label="Z-Cluster Inspector" android:icon="@drawable/ic_inspector" android:theme="@style/AppTheme"
         android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">

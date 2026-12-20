@@ -32,7 +32,7 @@ class Contract(unittest.TestCase):
     def test_report_contract(self):
         s = (SRC / "Inspector.kt").read_text()
         for key in ("schemaVersion", "systemIdentity", "displayTopology", "packageDiscovery",
-                    "permissionAudit", "frameworkDiscovery", "errors", "scenario"):
+                    "permissionAudit", "frameworkDiscovery", "navigationDiscovery", "errors", "scenario"):
             self.assertIn(f'"{key}"', s)
         self.assertIn("not_visible_or_absent", s)
         self.assertIn("class_visible_not_initialized", s)
@@ -42,10 +42,23 @@ class Contract(unittest.TestCase):
         self.assertIn("Intent.ACTION_CREATE_DOCUMENT", s)
         self.assertIn('uri.scheme != "content"', s)
         self.assertIn("parked.isChecked = false", s)
+    def test_navigation_discovery_read_only(self):
+        s = (SRC / "NavigationDiscovery.kt").read_text()
+        for term in ("queryIntentActivities", "queryIntentServices", "GET_META_DATA", "keySet()", "identifier_hint_only"):
+            self.assertIn(term, s)
+        for forbidden in ("startActivity(", "startService(", "bindService(", "getApplicationContext(", "createPackageContext(", "DexClassLoader", "getString(", "openInputStream(", "ZipFile(", ".metaData?.get(", "loadClass("):
+            self.assertNotIn(forbidden, s)
+        self.assertIn('val maxPackages = 80', s)
+        self.assertIn('not_visible_or_absent', s)
+    def test_version_consistency(self):
+        self.assertIn('"appVersion", "0.2.0"', (SRC / "Inspector.kt").read_text())
+        self.assertIn('"schemaVersion", 2', (SRC / "Inspector.kt").read_text())
+        self.assertIn('HK RHD Edition • 0.2.0', (SRC / "MainActivity.kt").read_text())
+        self.assertIn('versionCode = 2', (ROOT / "app/build.gradle.kts").read_text())
     def test_build_config(self):
         b = (ROOT / "app/build.gradle.kts").read_text()
         for expected in ('applicationId = "io.zcluster.inspector"', 'minSdk = 28',
-                         'targetSdk = 35', 'versionName = "0.1.0"'):
+                         'targetSdk = 35', 'versionName = "0.2.0"'):
             self.assertIn(expected, b)
 
 if __name__ == "__main__":

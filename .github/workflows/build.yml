@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - 'downloads/**'
+      - '**.md'
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,17 +17,85 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
       - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          if [[ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          else
+            MANAGER="$(command -v sdkmanager || find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' -type f -print -quit)"
+          fi
+          test -x "$MANAGER"
+          "$MANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          test -f "$SDK/platforms/android-35/android.jar"
       - name: Static contract checks
         run: python3 tools/check_contract.py
       - name: Build, unit tests and lint
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verify APK permissions and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          BT="$SDK/build-tools/35.0.0"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/aapt2" dump permissions "$APK" | tee permissions.txt
+          ! grep -E 'uses-permission' permissions.txt
+          "$BT/aapt2" dump badging "$APK" | tee badging.txt
+          grep -F "versionName='0.2.0'" badging.txt
+          grep -F "versionCode='2'" badging.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Z-Cluster-Inspector-v0.1.0-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Z-Cluster-Inspector-v0.2.0-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            permissions.txt
+            badging.txt
+            app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-v0.2.0
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Z-Cluster-Inspector-v0.2.0-debug
+          path: artifact
+      - name: Prepare validated release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          APK="release/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk"
+          cp artifact/app/build/outputs/apk/debug/app-debug.apk "$APK"
+          cp TEST_RESULTS.md release/TEST_RESULTS.md
+          printf '\n## CI verification for commit %s\n\nStatic contract, Gradle unit tests, lint, APK assembly, signature, version and zero-permission checks passed in Actions run %s. No on-car or emulator test.\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> release/TEST_RESULTS.md
+          cp artifact/permissions.txt artifact/badging.txt release/
+          (cd release && sha256sum Z-Cluster-Inspector-v0.2.0-HK-RHD.apk > SHA256SUMS)
+          git archive --format=zip --prefix=Z-Cluster-Inspector/ --output=release/Z-Cluster-Inspector-v0.2.0-Source.zip HEAD app tools gradle gradlew gradlew.bat build.gradle.kts settings.gradle.kts gradle.properties README.md TEST_RESULTS.md .github/workflows/build.yml .gitignore
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          gh release create v0.2.0 release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Z-Cluster Inspector v0.2.0 — HK RHD Edition" --prerelease \
+            --notes "Adds read-only Navigation SDK Discovery. Provider hints are not proof of an embedded SDK. Signed CI debug APK; uninstall a differently signed v0.1.0 after exporting reports if needed. Parked manual testing only; no vehicle/emulator validation. No manifest permissions."

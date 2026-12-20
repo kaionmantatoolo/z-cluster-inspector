@@ -8,6 +8,37 @@ internal object DiscoveryPolicy {
         "com.zeekr.systemui.extend", "com.geely.pma.settings", "ecarx.launcher3",
         "com.ecarx.btphone", "android"
     )
+    // Exact targets are public third-party package IDs, not asserted OEM package names.
+    val navigationTargetPackages = listOf(
+        "com.here.app.maps", "com.google.android.apps.maps", "com.waze",
+        "com.headunit.nav.public", "com.headunit.nav.play", "com.tomtom.gplay.navapp",
+        "com.autonavi.minimap"
+    )
+    private val providerPatterns = mapOf(
+        "Mapbox" to listOf("mapbox"),
+        "HERE" to listOf("com.here", "here.sdk", "here.maps", "here_map", "herewego", "navteq"),
+        "MapLibre" to listOf("maplibre"),
+        "TomTom" to listOf("tomtom"),
+        "OpenStreetMap/osmdroid" to listOf("openstreetmap", "osmdroid"),
+        "Google Maps" to listOf("com.google.android.apps.maps", "com.google.android.gms.maps"),
+        "Waze" to listOf("com.waze"),
+        "AutoNavi/AMap" to listOf("autonavi", "com.amap"),
+        "Horizon Nav" to listOf("com.headunit.nav", "horizonnav")
+    )
+    fun providerHints(identifier: String): List<String> {
+        val n = identifier.lowercase(Locale.ROOT)
+        return providerPatterns.filterValues { patterns ->
+            patterns.any { token ->
+                Regex("(^|[^a-z0-9])" + Regex.escape(token) + "($|[^a-z0-9])").containsMatchIn(n)
+            }
+        }.keys.sorted()
+    }
+    fun navigationCandidate(name: String): Boolean {
+        val n = name.lowercase(Locale.ROOT)
+        return name in navigationTargetPackages || providerHints(name).isNotEmpty() ||
+            relevantPackage(name) || listOf("navigation", "navi", "map", "routing", "location", "guidance")
+                .any { Regex("(^|[._-])" + it + "([0-9]*$|[._-])").containsMatchIn(n) }
+    }
     val frameworkCandidates = listOf(
         "com.ecarx.xui.adaptapi.car.Car",
         "android.car.Car",
