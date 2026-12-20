@@ -1,0 +1,38 @@
+name: Publish verified v0.2.0 APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'downloads/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk'
+      - '.github/workflows/publish-v0.2.0.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-v0.2.0
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify prebuilt APK
+        working-directory: downloads
+        run: sha256sum -c SHA256SUMS-v0.2.0
+      - name: Publish validated standalone build if CI has not released it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting it."
+            exit 0
+          fi
+          mkdir -p release
+          cp downloads/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk release/
+          cp downloads/SHA256SUMS-v0.2.0 release/SHA256SUMS
+          cp TEST_RESULTS.md release/
+          git archive --format=zip --prefix=Z-Cluster-Inspector/ --output=release/Z-Cluster-Inspector-v0.2.0-Source.zip HEAD app tools gradle gradlew gradlew.bat build.gradle.kts settings.gradle.kts gradle.properties README.md TEST_RESULTS.md .github/workflows .gitignore
+          gh release create v0.2.0 release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Z-Cluster Inspector v0.2.0 — HK RHD Edition" --prerelease \
+            --notes "Read-only Navigation SDK Discovery. Independently compiled and tested standalone APK; SHA-256, signature, ZIP integrity, version, zero manifest permissions and 7/7 JUnit logic tests verified. See TEST_RESULTS.md for limits. No on-car/emulator validation; parked manual testing only. Independent test certificate; export old reports then uninstall previous Inspector if signature differs."

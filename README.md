@@ -4,10 +4,11 @@ A minimal Android Kotlin diagnostic utility for the privately owned Hong Kong ri
 
 ## Download
 
-- [v0.2.0 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.0) — APK, SHA-256, source ZIP and validation results after the build succeeds.
+- [v0.2.0 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.0) — APK, SHA-256, source ZIP and validation results after release publication.
+- [Direct verified standalone APK](https://github.com/kaionmantatoolo/z-cluster-inspector/raw/refs/heads/main/downloads/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk) — fallback compiled locally; [checksum](downloads/SHA256SUMS-v0.2.0).
 - [v0.1.0 pre-release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.1.0) — previous diagnostic build.
 
-The release is a test pre-release, not production or vehicle validated. v0.2.0 uses a CI debug test certificate, different from the locally signed v0.1.0. If an update is rejected, export existing reports, uninstall Inspector ONLY and install v0.2.0. Never remove or replace an OEM package.
+The release is a test pre-release, not production or vehicle validated. v0.2.0 uses an independent test certificate (CI or standalone), different from the locally signed v0.1.0. The CI and standalone builds have different certificates and checksums; use the release APK consistently. If an update is rejected, export existing reports, uninstall Inspector ONLY and install v0.2.0. Never remove or replace an OEM package.
 
 ## Safety boundary
 
