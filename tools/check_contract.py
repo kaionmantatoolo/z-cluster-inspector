@@ -50,15 +50,20 @@ class Contract(unittest.TestCase):
             self.assertNotIn(forbidden, s)
         self.assertIn('val maxPackages = 80', s)
         self.assertIn('not_visible_or_absent', s)
+    def test_qr_offline(self):
+        s = (SRC / "ReportQr.kt").read_text()
+        for term in ("GZIPOutputStream", "SHA-256", "QRCodeWriter", "MAX_REPORT_BYTES"):
+            self.assertIn(term, s)
+        self.assertIn("NavigationDiscovery(pm).scan(visibleNames)", (SRC / "Inspector.kt").read_text())
     def test_version_consistency(self):
-        self.assertIn('"appVersion", "0.2.0"', (SRC / "Inspector.kt").read_text())
+        self.assertIn('"appVersion", "0.2.1"', (SRC / "Inspector.kt").read_text())
         self.assertIn('"schemaVersion", 2', (SRC / "Inspector.kt").read_text())
-        self.assertIn('HK RHD Edition • 0.2.0', (SRC / "MainActivity.kt").read_text())
-        self.assertIn('versionCode = 2', (ROOT / "app/build.gradle.kts").read_text())
+        self.assertIn('HK RHD Edition • 0.2.1', (SRC / "MainActivity.kt").read_text())
+        self.assertIn('versionCode = 3', (ROOT / "app/build.gradle.kts").read_text())
     def test_build_config(self):
         b = (ROOT / "app/build.gradle.kts").read_text()
         for expected in ('applicationId = "io.zcluster.inspector"', 'minSdk = 28',
-                         'targetSdk = 35', 'versionName = "0.2.0"'):
+                         'targetSdk = 35', 'versionName = "0.2.1"'):
             self.assertIn(expected, b)
 
 if __name__ == "__main__":

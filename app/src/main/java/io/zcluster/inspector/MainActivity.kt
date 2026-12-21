@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +24,10 @@ class MainActivity : Activity() {
     private lateinit var scan: Button
     private lateinit var save: Button
     private lateinit var copy: Button
+    private lateinit var qr: Button
+    private lateinit var qrPanel: LinearLayout
+    private var qrPages = emptyList<String>()
+    private var qrIndex = 0
     private lateinit var status: TextView
     private lateinit var summary: LinearLayout
     private lateinit var detail: TextView
@@ -31,7 +36,7 @@ class MainActivity : Activity() {
     private var scanning = false
     private var exporting = false
     private var foreground = false
-    private val scenarios = arrayOf("No CarPlay", "CarPlay + Waze", "CarPlay + Google Maps", "OEM navigation", "Other")
+    private val scenarios = arrayOf("No CarPlay", "CarPlay + Waze", "CarPlay + Google Maps", "OEM navigation", "Other", "CarPlay + Pelican")
     private val background = Color.rgb(16, 21, 28)
     private val panel = Color.rgb(27, 35, 45)
     private val text = Color.rgb(234, 240, 246)
@@ -56,7 +61,7 @@ class MainActivity : Activity() {
         }
         addText(content, "Z-CLUSTER", 14f, accent, true)
         addText(content, "Inspector", 34f, text, true)
-        addText(content, "HK RHD Edition • 0.2.0", 16f, muted)
+        addText(content, "HK RHD Edition • 0.2.1", 16f, muted)
         addText(content, "Zeekr 7X / OS 2.1.2 · Read-only diagnostics", 15f, muted)
         val controls = card()
         addText(controls, "Capture setup", 20f, text, true)
@@ -76,9 +81,6 @@ class MainActivity : Activity() {
         scan = button("Run inspection") { runScan() }
         controls.addView(scan)
         status = addText(controls, "Ready. No data accessed yet.", 15f, accent)
-        summary = card()
-        addText(summary, "Results", 20f, text, true)
-        addText(summary, "Run an inspection to collect a snapshot.", 15f, muted)
         val output = card()
         addText(output, "Report export", 20f, text, true)
         addText(output, "Review locally before sharing. No network permission; your chosen document provider may sync the exported file.", 14f, muted)
@@ -86,6 +88,13 @@ class MainActivity : Activity() {
         copy = button("Copy JSON") { copyReport() }
         output.addView(save)
         output.addView(copy)
+        qr = button("Show offline QR report") { openQr() }
+        output.addView(qr)
+        qrPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        output.addView(qrPanel)
         detail = TextView(this).apply {
             setTextColor(muted); textSize = 13f; typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
@@ -101,6 +110,9 @@ class MainActivity : Activity() {
         output.addView(toggle)
         detail.visibility = View.GONE
         output.addView(detail)
+        summary = card()
+        addText(summary, "Results", 20f, text, true)
+        addText(summary, "Run an inspection to collect a snapshot.", 15f, muted)
         savedInstanceState?.getString("report")?.let {
             // Report data already redacted; restore only session state.
             try { report = JSONObject(it); renderReport() } catch (_: Exception) {}
@@ -113,6 +125,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         foreground = false
         parked.isChecked = false
+        if (::qrPanel.isInitialized) clearQr()
         updateButtons()
         super.onPause()
     }
@@ -131,6 +144,7 @@ class MainActivity : Activity() {
         scanning = true
         report = null
         detail.text = ""
+        clearQr()
         summary.removeAllViews()
         addText(summary, "Collecting snapshot…", 15f, muted)
         status.text = "Inspecting visible Android interfaces…"
@@ -178,11 +192,31 @@ class MainActivity : Activity() {
             for (i in 0 until list.length()) {
                 val item = list.optJSONObject(i) ?: continue
                 addText(summary, "ID " + item.optInt("id") + " · " + item.optInt("widthPx") + " × " +
-                    item.optInt("heightPx") + " · " + item.optString("stateName"), 14f, muted)
+                    item.optInt("heightPx") + " · " + item.optString("stateName"), 17f, text, true)
+                addText(summary, "Name: " + item.optString("name") + " · flags " + item.optString("flagsHex") +
+                    " · " + item.optString("refreshHz") + " Hz", 15f, muted)
+                addText(summary, "Private: " + item.optBoolean("privateFlag") +
+                    " · Presentation flag: " + item.optBoolean("presentationFlag") +
+                    " · Category listed: " + item.optBoolean("presentationCategoryListed"), 15f, muted)
+                if (item.optBoolean("clusterSizeCandidate")) addText(summary, "Cluster size match (heuristic)", 15f, accent)
+                if (item.optBoolean("hudSizeCandidate")) addText(summary, "HUD size match (logical display only)", 15f, accent)
             }
         }
         addText(summary, "Package discovery", 16f, accent, true)
         addText(summary, packages?.optJSONArray("relevantPackages")?.let { "${it.length()} relevant visible packages" } ?: "Unavailable", 15f, text)
+        packages?.optJSONArray("relevantPackages")?.let { list ->
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                addText(summary, item.optString("package") + " · " + item.optString("versionName"), 15f, muted)
+            }
+        }
+        addText(summary, "Target package visibility", 16f, accent, true)
+        packages?.optJSONArray("targetedQueries")?.let { list ->
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                addText(summary, item.optString("package") + " · " + item.optString("status"), 14f, muted)
+            }
+        }
         addText(summary, "Navigation SDK discovery", 16f, accent, true)
         val navigation = r.optJSONObject("navigationDiscovery")
         val hints = navigation?.optJSONArray("providerSummary")
@@ -198,6 +232,21 @@ class MainActivity : Activity() {
             }
             if (navigation?.optString("status") != "ok") addText(summary, "Partial scan; see JSON for limits/errors.", 14f, muted)
         }
+        navigation?.optJSONArray("packages")?.let { list ->
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                addText(summary, item.optString("package") + " · " + item.optString("metadataStatus"), 15f, text)
+            }
+        }
+        navigation?.optJSONArray("declaredHandlers")?.let { list ->
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val names = item.optJSONArray("packages")
+                addText(summary, item.optString("kind") + " · " + item.optString("status") +
+                    " · " + (names?.length() ?: 0) + " visible", 14f, muted)
+                if (names != null) for (j in 0 until names.length()) addText(summary, names.optString(j), 14f, muted)
+            }
+        }
         addText(summary, "Permission audit", 16f, accent, true)
         addText(summary, permissions?.optJSONArray("declaredPermissions")?.let { "${it.length()} declared permissions" } ?: "Manifest unavailable", 15f, text)
         addText(summary, "Framework presence", 16f, accent, true)
@@ -211,6 +260,54 @@ class MainActivity : Activity() {
         status.text = if (errors == 0) "Snapshot captured. Review before exporting." else "Snapshot captured with $errors warning(s). See JSON."
     }
 
+    private fun clearQr() {
+        qrPages = emptyList()
+        qrIndex = 0
+        qrPanel.removeAllViews()
+        qrPanel.visibility = View.GONE
+    }
+    private fun openQr() {
+        val snapshot = report ?: return
+        // Explicit user action; the report may contain platform-supplied identifiers.
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Offline QR export")
+            .setMessage("Review raw JSON before sharing. QR pages contain the entire diagnostic report, compressed but not encrypted. Scan only with a trusted local device.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Show QR") { _, _ ->
+                try {
+                    qrPages = ReportQr.pages(snapshot.toString())
+                    qrIndex = 0
+                    showQrPage()
+                } catch (_: Exception) { clearQr(); status.text = "QR export unavailable. Use Save JSON or photos." }
+            }.show()
+    }
+    private fun showQrPage() {
+        if (qrPages.isEmpty()) return
+        qrPanel.removeAllViews()
+        qrPanel.visibility = View.VISIBLE
+        addText(qrPanel, "QR page ${qrIndex + 1} / ${qrPages.size} · " + (report?.optString("scenario") ?: ""), 20f, accent, true)
+        addText(qrPanel, "Scan each page with iPhone Shortcuts (Scan QR/Barcode → Copy to Clipboard) or photograph every QR. No link or network needed.", 15f, text)
+        val matrix = ReportQr.matrix(qrPages[qrIndex])
+        val pixels = IntArray(matrix.width * matrix.height)
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            pixels[y * matrix.width + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+        }
+        val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+        val qrImage = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            contentDescription = "Report QR page ${qrIndex + 1} of ${qrPages.size}"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.WHITE)
+        }
+        val size = minOf(dp(400), (resources.displayMetrics.widthPixels - dp(96)).coerceAtLeast(dp(120)))
+        qrPanel.addView(qrImage, LinearLayout.LayoutParams(size, size))
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nav.addView(button("Previous") { if (qrIndex > 0) { qrIndex--; showQrPage() } }.apply { isEnabled = qrIndex > 0 }, LinearLayout.LayoutParams(0, -2, 1f))
+        nav.addView(button("Next") { if (qrIndex < qrPages.lastIndex) { qrIndex++; showQrPage() } }.apply { isEnabled = qrIndex < qrPages.lastIndex }, LinearLayout.LayoutParams(0, -2, 1f))
+        qrPanel.addView(nav)
+        qrPanel.addView(button("Close QR") { clearQr() })
+    }
+
     private fun startExport() {
         val snapshot = report ?: return
         pendingExport = snapshot.toString(2)
@@ -218,7 +315,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.0-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
+                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.1-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
             }, EXPORT_REQUEST)
         } catch (_: Exception) {
             pendingExport = null
@@ -270,6 +367,7 @@ class MainActivity : Activity() {
         scan.isEnabled = foreground && parked.isChecked && !scanning && !exporting
         save.isEnabled = report != null && !scanning && !exporting
         copy.isEnabled = save.isEnabled
+        if (::qr.isInitialized) qr.isEnabled = save.isEnabled && foreground
         scenario.isEnabled = !scanning
     }
 

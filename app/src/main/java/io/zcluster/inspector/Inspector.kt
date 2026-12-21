@@ -28,17 +28,21 @@ internal class Inspector(private val context: Context) {
         }
 
     fun scan(scenario: String): JSONObject {
-        val allowed = setOf("No CarPlay", "CarPlay + Waze", "CarPlay + Google Maps", "OEM navigation", "Other")
+        val allowed = setOf("No CarPlay", "CarPlay + Waze", "CarPlay + Google Maps", "OEM navigation", "Other", "CarPlay + Pelican")
+        val packageReport = section("packageDiscovery") { packages() }
+        val visibleNames = packageReport.optJSONArray("relevantPackages")?.let { list ->
+            (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.optString("package")?.takeIf { it.isNotBlank() } }
+        }.orEmpty()
         return JSONObject()
             .put("schemaVersion", 2)
-            .put("appVersion", "0.2.0")
+            .put("appVersion", "0.2.1")
             .put("target", "HK RHD Zeekr 7X base / OS 2.1.2 (user supplied)")
             .put("scenario", if (scenario in allowed) scenario else "Other")
             .put("capturedAtUtc", java.time.Instant.now().toString())
             .put("systemIdentity", section("systemIdentity") { identity() })
             .put("displayTopology", section("displayTopology") { displays() })
-            .put("packageDiscovery", section("packageDiscovery") { packages() })
-            .put("navigationDiscovery", section("navigationDiscovery") { NavigationDiscovery(pm).scan() })
+            .put("packageDiscovery", packageReport)
+            .put("navigationDiscovery", section("navigationDiscovery") { NavigationDiscovery(pm).scan(visibleNames) })
             .put("permissionAudit", section("permissionAudit") { permissions() })
             .put("frameworkDiscovery", section("frameworkDiscovery") { frameworks() })
             .put("captureScope", "Foreground snapshot only; no vehicle service calls, rendering tests or network")

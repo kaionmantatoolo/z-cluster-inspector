@@ -13,7 +13,7 @@ import org.json.JSONObject
  */
 internal class NavigationDiscovery(private val pm: PackageManager) {
     @Suppress("DEPRECATION")
-    fun scan(): JSONObject {
+    fun scan(additionalPackages: Collection<String> = emptyList()): JSONObject {
         val errors = JSONArray()
         val candidates = sortedMapOf<String, MutableSet<String>>()
         fun candidate(pkg: String, reason: String) {
@@ -33,6 +33,7 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
             catch (e: Exception) { failure("targeted_query", e) }
         }
 
+        additionalPackages.forEach { candidate(it, "package_discovery_visible") }
         val handlers = JSONArray()
         val probes = listOf(
             "geo" to Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")),
