@@ -25,17 +25,17 @@ internal object DiscoveryPolicy {
         "AutoNavi/AMap" to listOf("autonavi", "com.amap"),
         "Horizon Nav" to listOf("com.headunit.nav", "horizonnav")
     )
+    private val providerRegex = providerPatterns.mapValues { (_, patterns) ->
+        patterns.map { Regex("(^|[^a-z0-9])" + Regex.escape(it) + "($|[^a-z0-9])") }
+    }
     fun providerHints(identifier: String): List<String> {
         val n = identifier.lowercase(Locale.ROOT)
-        return providerPatterns.filterValues { patterns ->
-            patterns.any { token ->
-                Regex("(^|[^a-z0-9])" + Regex.escape(token) + "($|[^a-z0-9])").containsMatchIn(n)
-            }
-        }.keys.sorted()
+        return providerRegex.filterValues { patterns -> patterns.any { it.containsMatchIn(n) } }.keys.sorted()
     }
     fun clusterKeywords(name: String): List<String> {
         val n = name.lowercase(Locale.ROOT)
-        return listOf("cluster", "instrument", "carplay", "projection", "navigation", "androidauto", "adas", "hud", "navi", "map", "guidance")
+        if (n.startsWith("androidx.test.") || n.startsWith("android.test.") || n.contains("instrumentationactivityinvoker")) return emptyList()
+        return listOf("cluster", "instrument", "carplay", "projection", "navigation", "androidauto", "adas", "hud", "navi", "map", "guidance", "phoneprojection", "carlink", "smartlink", "mirrorlink")
             .filter { n.contains(it) }
     }
     fun navigationCandidate(name: String): Boolean {
@@ -48,7 +48,10 @@ internal object DiscoveryPolicy {
         "com.ecarx.xui.adaptapi.car.Car",
         "android.car.Car",
         "android.car.hardware.property.CarPropertyManager",
-        "com.vlite.sdk.VLite"
+        "com.vlite.sdk.VLite",
+        "androidx.car.app.CarAppService",
+        "androidx.car.app.navigation.NavigationManager",
+        "androidx.car.app.navigation.model.Trip"
     )
     val permissionCandidates = listOf(
         "android.permission.INTERNET",

@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.view.Gravity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,13 +28,13 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var scenario: Spinner
     private lateinit var parked: CheckBox
-    private lateinit var scan: Button
-    private lateinit var save: Button
-    private lateinit var copy: Button
-    private lateinit var qr: Button
-    private lateinit var quickQr: Button
-    private lateinit var baselineButton: Button
-    private lateinit var monitorButton: Button
+    private lateinit var scan: TextView
+    private lateinit var save: TextView
+    private lateinit var copy: TextView
+    private lateinit var qr: TextView
+    private lateinit var quickQr: TextView
+    private lateinit var baselineButton: TextView
+    private lateinit var monitorButton: TextView
     private var baseline: JSONObject? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var monitorManager: DisplayManager? = null
@@ -84,7 +86,7 @@ class MainActivity : Activity() {
         }
         addText(content, "Z-CLUSTER", 14f, accent, true)
         addText(content, "Inspector", 34f, text, true)
-        addText(content, "HK RHD Edition • 0.2.2", 16f, muted)
+        addText(content, "HK RHD Edition • 0.2.3", 16f, muted)
         addText(content, "Zeekr 7X / OS 2.1.2 · Read-only diagnostics", 15f, muted)
         val controls = card()
         addText(controls, "Capture setup", 20f, text, true)
@@ -107,9 +109,14 @@ class MainActivity : Activity() {
             if (monitorManager == null) startMonitor() else stopMonitor("manual")
         }
         controls.addView(monitorButton)
-        baselineButton = button("Set current snapshot as comparison baseline") {
-            baseline = report
-            status.text = "Baseline set: " + (baseline?.optString("scenario") ?: "")
+        baselineButton = button("Pin current snapshot (optional)") {
+            if (baseline == null) {
+                baseline = report
+                status.text = "Pinned baseline: " + (baseline?.optString("scenario") ?: "")
+            } else {
+                baseline = null
+                status.text = "Automatic previous-snapshot comparison restored."
+            }
             updateButtons()
         }
         controls.addView(baselineButton)
@@ -134,10 +141,7 @@ class MainActivity : Activity() {
             setTextColor(muted); textSize = 13f; typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
         }
-        val toggle = Button(this).apply {
-            setTextColor(Color.BLACK)
-            backgroundTintList = ColorStateList.valueOf(Color.rgb(203, 225, 224))
-            text = "Show raw JSON"
+        val toggle = button("Show raw JSON") {}.apply {
             setOnClickListener {
                 val showing = detail.visibility == View.VISIBLE
                 detail.visibility = if (showing) View.GONE else View.VISIBLE
@@ -184,7 +188,9 @@ class MainActivity : Activity() {
     private fun runScan() {
         if (!foreground || !parked.isChecked || scanning) return
         stopMonitor("snapshot")
-        val comparison = baseline
+        val previous = report
+        val comparison = SnapshotTools.comparisonBaseline(baseline, previous)
+        val comparisonMode = if (baseline != null) "pinned" else "previous"
         val capturedEvents = eventReport()
         monitorStart = null
         events = JSONArray()
@@ -200,7 +206,7 @@ class MainActivity : Activity() {
         worker.execute {
             val result = runCatching {
                 Inspector(applicationContext).scan(selected).apply {
-                    if (comparison != null) put("snapshotDiff", SnapshotTools.diff(comparison, this))
+                    if (comparison != null) put("snapshotDiff", SnapshotTools.diff(comparison, this).put("baselineMode", comparisonMode))
                     if (capturedEvents != null) put("displayEvents", capturedEvents)
                 }
             }
@@ -209,9 +215,12 @@ class MainActivity : Activity() {
                 scanning = false
                 result.onSuccess { report = it; renderReport() }
                     .onFailure {
-                        status.text = "Inspection failed: " + it.javaClass.simpleName
-                        summary.removeAllViews()
-                        addText(summary, "No report collected.", 15f, muted)
+                        report = previous
+                        if (previous != null) renderReport() else {
+                            summary.removeAllViews()
+                            addText(summary, "No report collected.", 15f, muted)
+                        }
+                        status.text = "Inspection failed: " + it.javaClass.simpleName + (if (previous != null) " (previous snapshot retained)" else "")
                     }
                 parked.isChecked = false
                 updateButtons()
@@ -275,6 +284,7 @@ class MainActivity : Activity() {
         if (hints == null) addText(summary, "Unavailable", 15f, muted)
         else {
             addText(summary, "${navigation?.optInt("inspectedCount") ?: 0} packages inspected · ${hints.length()} provider hints", 15f, text)
+            addText(summary, "Visible: " + navigation?.optInt("visiblePackageCount",-1) + " · system-flagged: " + navigation?.optInt("visibleSystemFlagCount",-1) + " · candidate names: " + navigation?.optInt("componentNamesScannedTotal",-1), 14f, muted)
             if (hints.length() == 0) addText(summary, "No visible identifiers; embedded SDKs may be hidden.", 14f, muted)
             for (i in 0 until hints.length()) {
                 val item = hints.optJSONObject(i) ?: continue
@@ -385,7 +395,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.2-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
+                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.3-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
             }, EXPORT_REQUEST)
         } catch (_: Exception) {
             pendingExport = null
@@ -439,7 +449,10 @@ class MainActivity : Activity() {
         copy.isEnabled = save.isEnabled
         if (::qr.isInitialized) qr.isEnabled = save.isEnabled && foreground
         if (::quickQr.isInitialized) quickQr.isEnabled = save.isEnabled && foreground
-        if (::baselineButton.isInitialized) baselineButton.isEnabled = save.isEnabled && foreground
+        if (::baselineButton.isInitialized) {
+            baselineButton.isEnabled = save.isEnabled && foreground
+            baselineButton.text = if (baseline == null) "Pin current snapshot (optional)" else "Unpin baseline · use previous snapshot"
+        }
         if (::monitorButton.isInitialized) monitorButton.isEnabled = foreground && (monitorManager != null || (parked.isChecked && !scanning && !exporting))
         scenario.isEnabled = !scanning
     }
@@ -501,11 +514,31 @@ class MainActivity : Activity() {
         setPadding(dp(16), dp(14), dp(16), dp(14))
         content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
     }
-    private fun button(title: String, action: () -> Unit) = Button(this).apply {
-        text = title; isAllCaps = false; textSize = 16f
-        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.GRAY, Color.BLACK)))
-        backgroundTintList = ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.rgb(75,85,94), Color.rgb(203,225,224)))
-        minHeight = dp(48); setOnClickListener { action() }
+    private fun button(title: String, action: () -> Unit) = object : TextView(this) {
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+    }.apply {
+        text = title
+        textSize = 17f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        minHeight = dp(52)
+        maxLines = 2
+        fun surface(fill: Int, stroke: Int) = GradientDrawable().apply {
+            setColor(fill); cornerRadius = dp(9).toFloat(); setStroke(dp(1), stroke)
+        }
+        background = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), surface(Color.rgb(35,45,54), Color.rgb(67,80,91)))
+            addState(intArrayOf(android.R.attr.state_pressed), surface(Color.rgb(41,85,79), accent))
+            addState(intArrayOf(android.R.attr.state_focused), surface(Color.rgb(25,62,67), accent))
+            addState(intArrayOf(), surface(Color.rgb(26,57,61), Color.rgb(96,157,145)))
+        }
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Color.rgb(145,157,167), Color.WHITE)))
+        setPadding(dp(18), dp(10),dp(18),dp(10))
+        isFocusable = true
+        isClickable = true
+        setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(5) }
     }
     companion object { private const val EXPORT_REQUEST = 401 }
 }

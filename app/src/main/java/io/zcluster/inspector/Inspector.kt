@@ -35,7 +35,7 @@ internal class Inspector(private val context: Context) {
         }.orEmpty()
         return JSONObject()
             .put("schemaVersion", 2)
-            .put("appVersion", "0.2.2")
+            .put("appVersion", "0.2.3")
             .put("target", "HK RHD Zeekr 7X base / OS 2.1.2 (user supplied)")
             .put("scenario", if (scenario in allowed) scenario else "Other")
             .put("capturedAtUtc", java.time.Instant.now().toString())

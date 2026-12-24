@@ -5,6 +5,7 @@ import org.json.JSONObject
 
 /** Compare only visible diagnostic data; timestamps and capture labels are not changes. */
 internal object SnapshotTools {
+    fun comparisonBaseline(pinned: JSONObject?, previous: JSONObject?): JSONObject? = pinned ?: previous
     fun objects(a: JSONArray?): List<JSONObject> = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }
     private fun canonical(v: Any?): String = when (v) {
         is JSONObject -> v.keys().asSequence().sorted().joinToString(prefix="{",postfix="}") { JSONObject.quote(it)+":"+canonical(v.opt(it)) }
@@ -66,6 +67,9 @@ internal object SnapshotTools {
             .put("hc",nav?.optJSONArray("providerSummary")?.length() ?: 0)
             .put("nc",nav?.optInt("inspectedCount",-1) ?: -1)
             .put("ns",nav?.optString("status","unavailable") ?: "unavailable")
+            .put("vc",nav?.optInt("visiblePackageCount",-1) ?: -1).put("sc",nav?.optInt("visibleSystemFlagCount",-1) ?: -1)
+            .put("cc",nav?.optInt("candidateCount",-1) ?: -1).put("cn",nav?.optInt("componentNamesScannedTotal",-1) ?: -1)
+            .put("bs",report.optJSONObject("snapshotDiff")?.optString("beforeScenario") ?: "")
             .put("diff",report.optJSONObject("snapshotDiff")?.optInt("changeCount",-1) ?: -1)
             .put("ev",report.optJSONObject("displayEvents")?.optJSONArray("events")?.length() ?: 0)
             .put("p",JSONArray()).put("m",JSONArray()).put("h",JSONArray()).put("e",JSONArray()).put("x",JSONArray())

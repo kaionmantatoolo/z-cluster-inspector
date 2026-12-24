@@ -31,8 +31,15 @@ class SnapshotToolsTest {
         assertEquals(2560,obj.getJSONArray("d").getJSONArray(0).getInt(1))
         ReportQr.matrix(ReportQr.pages(q).single())
     }
+    @Test fun baselineDefaultsToPreviousAndCanBePinned() {
+        val a=sample("A"); val b=sample("B")
+        assertSame(a, SnapshotTools.comparisonBaseline(a,b))
+        assertSame(b, SnapshotTools.comparisonBaseline(null,b))
+        assertNull(SnapshotTools.comparisonBaseline(null,null))
+    }
     @Test fun lexicalMatchesOnly() {
         assertTrue(DiscoveryPolicy.clusterKeywords("foo.CarPlayCluster").containsAll(listOf("carplay","cluster")))
         assertTrue(DiscoveryPolicy.clusterKeywords("foo.NormalActivity").isEmpty())
+        assertTrue(DiscoveryPolicy.clusterKeywords("androidx.test.core.app.InstrumentationActivityInvoker").isEmpty())
     }
 }

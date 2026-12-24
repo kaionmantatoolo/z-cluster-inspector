@@ -63,15 +63,24 @@ class Contract(unittest.TestCase):
         for term in ("registerDisplayListener","unregisterDisplayListener","60_000","SnapshotTools.diff","SnapshotTools.quick"):
             self.assertIn(term,a)
         self.assertNotIn("setLaunchDisplayId",a)
+    def test_v023_bounded_scope_and_ui(self):
+        n=(SRC / "NavigationDiscovery.kt").read_text()
+        self.assertIn("ApplicationInfo.FLAG_SYSTEM", n)
+        self.assertIn("remainingNames = 12_000", n)
+        self.assertIn("take(remainingNames)", n)
+        a=(SRC / "MainActivity.kt").read_text()
+        self.assertIn("SnapshotTools.comparisonBaseline(baseline, previous)", a)
+        self.assertIn("StateListDrawable()", a)
+        self.assertIn("Gravity.START", a)
     def test_version_consistency(self):
-        self.assertIn('"appVersion", "0.2.2"', (SRC / "Inspector.kt").read_text())
+        self.assertIn('"appVersion", "0.2.3"', (SRC / "Inspector.kt").read_text())
         self.assertIn('"schemaVersion", 2', (SRC / "Inspector.kt").read_text())
-        self.assertIn('HK RHD Edition • 0.2.2', (SRC / "MainActivity.kt").read_text())
-        self.assertIn('versionCode = 4', (ROOT / "app/build.gradle.kts").read_text())
+        self.assertIn('HK RHD Edition • 0.2.3', (SRC / "MainActivity.kt").read_text())
+        self.assertIn('versionCode = 5', (ROOT / "app/build.gradle.kts").read_text())
     def test_build_config(self):
         b = (ROOT / "app/build.gradle.kts").read_text()
         for expected in ('applicationId = "io.zcluster.inspector"', 'minSdk = 28',
-                         'targetSdk = 35', 'versionName = "0.2.2"'):
+                         'targetSdk = 35', 'versionName = "0.2.3"'):
             self.assertIn(expected, b)
 
 if __name__ == "__main__":

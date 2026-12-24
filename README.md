@@ -1,16 +1,17 @@
-# Z-Cluster Inspector v0.2.2 — HK RHD Edition
+# Z-Cluster Inspector v0.2.3 — HK RHD Edition
 
 A minimal Android Kotlin diagnostic utility for the privately owned Hong Kong right-hand-drive Zeekr 7X base model, ZEEKR OS 2.1.2, with App Lab + Brave sideloading. It does not implement CarPlay Ultra or alter the instrument cluster.
 
 ## Download
 
-- [v0.2.2 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.2) — APK, source and validation after CI passes.
+- [v0.2.3 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.3) — APK, source and CI results.
+- [Previous v0.2.2 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.2) — APK, source and validation after CI passes.
 - [Previous v0.2.1 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.1) — APK, source and validation after CI passes.
 - [Previous v0.2.0 GitHub Release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.2.0) — APK, SHA-256, source ZIP and validation results after release publication.
 - [Previous v0.2.0 standalone APK](https://github.com/kaionmantatoolo/z-cluster-inspector/raw/refs/heads/main/downloads/Z-Cluster-Inspector-v0.2.0-HK-RHD.apk) — fallback compiled locally; [checksum](downloads/SHA256SUMS-v0.2.0).
 - [v0.1.0 pre-release](https://github.com/kaionmantatoolo/z-cluster-inspector/releases/tag/v0.1.0) — previous diagnostic build.
 
-The release is a test pre-release, not production or vehicle validated. CI debug certificates may differ across runs and from the standalone version. If an update is rejected, export existing reports, uninstall Inspector ONLY and install v0.2.2. Never remove or replace an OEM package.
+The release is a test pre-release, not production or vehicle validated. CI debug certificates may differ across runs and from the standalone version. If an update is rejected, export existing reports, uninstall Inspector ONLY and install v0.2.3. Never remove or replace an OEM package.
 
 ## Safety boundary
 
@@ -21,7 +22,7 @@ No manifest permissions, no Internet client, no background service, no camera, n
 1. Extract the ZIP; open the folder containing settings.gradle.kts.
 2. Use JDK 17 and Android SDK Platform 35, Build Tools 35.0.0; accept SDK licenses. Gradle wrapper is pinned to 8.10.2 with distribution checksum. AGP 8.7.3, Kotlin 2.0.21. First sync requires access to Google Maven, Maven Central and Gradle repositories.
 3. Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (Windows: gradlew.bat). Debug APK is app/build/outputs/apk/debug/app-debug.apk.
-4. A GitHub Actions workflow is provided for a repository you control. It builds, tests and uploads a debug APK. The workflow runs on source pushes to main or manually; it checks the compiled APK signature, version and permissions before publishing the v0.2.2 pre-release.
+4. A GitHub Actions workflow is provided for a repository you control. It builds, tests and uploads a debug APK. The workflow runs on source pushes to main or manually; it checks the compiled APK signature, version and permissions before publishing the v0.2.3 pre-release.
 5. An optional Linux standalone build script uses the embedded Kotlin compiler from Gradle 8.10.2 plus Android SDK command-line build tools and a local ZXing core 3.5.3 JAR (set ZXING_JAR). It is not an AGP build and uses a locally generated independent test signing key.
 
 ## Install and capture (parked car only)
@@ -87,3 +88,12 @@ QR payloads are gzip-compressed and Base64url-encoded, not encrypted. A full rep
 - Optional **Monitor displays (60s, parked)**: foreground-only Android DisplayListener, no rendering, no polling, at most 64 callbacks. It stops after 60 seconds, on leaving the app, removing the parking checkbox or starting an inspection. The next scan attaches events; callback silence does not imply unchanged screen contents. No vehicle-side or projection session state queried.
 - **Quick QR** is a deliberately incomplete one-page summary using the existing ZCQR1 checksum format. If it cannot fit, the app offers full export instead. Full JSON/QR remains available. Short keys: quick=1 (summary format), v=app version, s=scenario, t=capture UTC; d=[id,width,height,flags,state], dc=display count; pc=package count, p=selected names; mc=total lexical matches observed, m=selected [package,kind,name] matches; hc=provider count, h=selected provider names; nc=inspected package count, ns=scan status; diff=changed field count (-1 no baseline), x=selected changed field paths; ev=recorded event count, e=selected [kind,display ID] events. Empty/short arrays can indicate omitted details due to QR budget; counts are not a full host inventory. Use full export if any specific evidence is absent. Decode with the same tools/decode_qr.py.
 - Explicit button text/background colors improve visibility on car themes. No new Android permissions, no projection or vehicle control, no APK reading, no unknown Binder, no overlays, no writes to vehicle subsystems.
+
+## v0.2.3: broader visible-system discovery and automatic snapshot comparisons
+
+- Adds already-visible packages with system/updated-system application flags as metadata candidates, plus the standard APP_MAPS intent category query (declaration only). Public PackageManager visibility is unchanged except for this scoped intent query; no QUERY_ALL_PACKAGES permission or hidden package enumeration. System flags and counts may be container-proxied. Ordinary unrelated third-party app names are not added to the additional system-candidate set. Navigation/known candidates are prioritised over generic system candidates. Caps: 80 packages, 2,500 names per package, 12,000 names globally, 160 exported matches; reports disclose limits. No private manifest values, APK bytes, service calls or runtime activity.
+- Excludes AndroidX/Android test instrumentation false positives. New AndroidX navigation class existence checks do not initialize or invoke classes.
+- Each successful snapshot becomes the automatic next comparison baseline during the current activity session, including ordinary saved state if small enough. Optional Pin/Unpin overrides this. A failed scan retains the previous report. Capture No CarPlay, then CarPlay + Waze; no separate pin action needed. Snapshot comparisons are metadata comparisons, not projection-state detection.
+- Quick QR adds vc (visible package count), sc (visible system-flagged count), cc (candidate count), cn (component names scanned), bs (baseline scenario label). Counts may be -1 if unavailable. Existing one-page budget remains; use full report for omitted details.
+- Replaces native button styling with left-aligned accessible clickable TextViews using explicit dark state backgrounds and light labels. This is intended to improve App Lab theme compatibility; not yet confirmed in car.
+- All previous zero-permission and parked-only safeguards remain.

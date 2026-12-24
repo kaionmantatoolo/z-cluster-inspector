@@ -2,6 +2,7 @@ package io.zcluster.inspector
 
 import android.content.Intent
 import android.content.pm.ComponentInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import org.json.JSONArray
@@ -22,9 +23,18 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
         fun failure(stage: String, e: Exception) {
             errors.put(JSONObject().put("stage", stage).put("type", e.javaClass.simpleName))
         }
+        var visibleCount = -1
+        var systemCount = 0
         try {
-            pm.getInstalledPackages(0).forEach {
+            val visible = pm.getInstalledPackages(0)
+            visibleCount = visible.size
+            visible.forEach {
                 if (DiscoveryPolicy.navigationCandidate(it.packageName)) candidate(it.packageName, "visible_name_hint")
+                val flags = it.applicationInfo?.flags ?: 0
+                if (flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
+                    systemCount++
+                    candidate(it.packageName, "visible_system_flag")
+                }
             }
         } catch (e: Exception) { failure("visible_packages", e) }
         DiscoveryPolicy.navigationTargetPackages.forEach { pkg ->
@@ -38,7 +48,8 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
         val probes = listOf(
             "geo" to Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")),
             "google_navigation" to Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=0,0")),
-            "android_navigate" to Intent("android.intent.action.NAVIGATE", Uri.parse("geo:0,0"))
+            "android_navigate" to Intent("android.intent.action.NAVIGATE", Uri.parse("geo:0,0")),
+            "maps_category" to Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MAPS)
         )
         for ((label, intent) in probes) {
             try {
@@ -60,12 +71,14 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
         val packages = JSONArray()
         val providers = sortedMapOf<String, MutableSet<String>>()
         var remainingMatches = 160
+        var remainingNames = 12_000
         // Bounded inspection avoids overloading a constrained head unit.
         val ordered = candidates.entries.sortedWith(compareByDescending<Map.Entry<String, MutableSet<String>>> {
             it.value.any { reason -> reason.startsWith("declared_") }
-        }.thenBy { it.key })
+        }.thenByDescending { it.value.any { reason -> reason != "visible_system_flag" } }.thenBy { it.key })
         val maxPackages = 80
         for ((pkg, reasons) in ordered.take(maxPackages)) {
+            if (remainingNames <= 0) break
             val evidence = JSONArray()
             val seen = mutableSetOf<Triple<String, String, String>>()
             fun fingerprint(source: String, value: String?) {
@@ -101,9 +114,10 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
                 info.providers?.forEach { components.add("provider" to it) }
                 componentCount = components.size
                 // Scan names of all 1,177-style manifests up to a bounded limit.
-                componentLimitReached = componentCount > 2500
-                components.sortedWith(compareBy({ it.second.name }, { it.first })).take(2500).forEach { (kind, component) ->
+                componentLimitReached = componentCount > minOf(2500, remainingNames)
+                components.sortedWith(compareBy({ it.second.name }, { it.first })).take(2500).take(remainingNames).forEach { (kind, component) ->
                     scannedNames++
+                    remainingNames--
                     val name = component.name ?: return@forEach
                     fingerprint("manifest_component_name", name)
                     val keywords = DiscoveryPolicy.clusterKeywords(name)
@@ -132,7 +146,9 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
         providers.forEach { (id, pkgs) -> summary.put(JSONObject().put("provider", id)
             .put("packages", JSONArray(pkgs)).put("confidence", "identifier_hint_only")) }
         return JSONObject()
-            .put("status", if (errors.length() == 0 && candidates.size <= maxPackages) "ok" else "partial")
+            .put("status", if (errors.length() == 0 && candidates.size == packages.length() && remainingNames > 0) "ok" else "partial")
+            .put("visiblePackageCount", visibleCount).put("visibleSystemFlagCount", systemCount)
+            .put("componentNamesScannedTotal", 12_000 - remainingNames).put("globalNameLimitReached", remainingNames <= 0)
             .put("candidateCount", candidates.size).put("inspectedCount", packages.length())
             .put("packageLimitReached", candidates.size > maxPackages).put("packages", packages)
             .put("declaredHandlers", handlers).put("providerSummary", summary).put("errors", errors)
