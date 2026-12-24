@@ -33,6 +33,11 @@ internal object DiscoveryPolicy {
             }
         }.keys.sorted()
     }
+    fun clusterKeywords(name: String): List<String> {
+        val n = name.lowercase(Locale.ROOT)
+        return listOf("cluster", "instrument", "carplay", "projection", "navigation", "androidauto", "adas", "hud", "navi", "map", "guidance")
+            .filter { n.contains(it) }
+    }
     fun navigationCandidate(name: String): Boolean {
         val n = name.lowercase(Locale.ROOT)
         return name in navigationTargetPackages || providerHints(name).isNotEmpty() ||

@@ -10,6 +10,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.hardware.display.DisplayManager
+import android.content.res.ColorStateList
+import org.json.JSONArray
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
@@ -25,6 +30,24 @@ class MainActivity : Activity() {
     private lateinit var save: Button
     private lateinit var copy: Button
     private lateinit var qr: Button
+    private lateinit var quickQr: Button
+    private lateinit var baselineButton: Button
+    private lateinit var monitorButton: Button
+    private var baseline: JSONObject? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var monitorManager: DisplayManager? = null
+    private var monitorStart: String? = null
+    private var monitorEnd: String? = null
+    private var monitorReason = ""
+    private var monitorOverflow = false
+    private var events = JSONArray()
+    private val timeout = Runnable { stopMonitor("timeout") }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = recordEvent("added", id)
+        override fun onDisplayRemoved(id: Int) = recordEvent("removed", id)
+        override fun onDisplayChanged(id: Int) = recordEvent("changed", id)
+    }
+    private var qrMode = "Full report"
     private lateinit var qrPanel: LinearLayout
     private var qrPages = emptyList<String>()
     private var qrIndex = 0
@@ -61,7 +84,7 @@ class MainActivity : Activity() {
         }
         addText(content, "Z-CLUSTER", 14f, accent, true)
         addText(content, "Inspector", 34f, text, true)
-        addText(content, "HK RHD Edition • 0.2.1", 16f, muted)
+        addText(content, "HK RHD Edition • 0.2.2", 16f, muted)
         addText(content, "Zeekr 7X / OS 2.1.2 · Read-only diagnostics", 15f, muted)
         val controls = card()
         addText(controls, "Capture setup", 20f, text, true)
@@ -69,7 +92,7 @@ class MainActivity : Activity() {
             text = "I am safely parked in P and will remain stationary."
             setTextColor(this@MainActivity.text)
             textSize = 16f
-            setOnCheckedChangeListener { _, _ -> updateButtons() }
+            setOnCheckedChangeListener { _, checked -> if (!checked) stopMonitor("parking_ack_removed"); updateButtons() }
         }
         controls.addView(parked)
         addText(controls, "Scenario (manual label)", 14f, muted)
@@ -80,6 +103,16 @@ class MainActivity : Activity() {
         controls.addView(scenario, LinearLayout.LayoutParams(-1, dp(48)))
         scan = button("Run inspection") { runScan() }
         controls.addView(scan)
+        monitorButton = button("Monitor displays (60s, parked)") {
+            if (monitorManager == null) startMonitor() else stopMonitor("manual")
+        }
+        controls.addView(monitorButton)
+        baselineButton = button("Set current snapshot as comparison baseline") {
+            baseline = report
+            status.text = "Baseline set: " + (baseline?.optString("scenario") ?: "")
+            updateButtons()
+        }
+        controls.addView(baselineButton)
         status = addText(controls, "Ready. No data accessed yet.", 15f, accent)
         val output = card()
         addText(output, "Report export", 20f, text, true)
@@ -88,7 +121,9 @@ class MainActivity : Activity() {
         copy = button("Copy JSON") { copyReport() }
         output.addView(save)
         output.addView(copy)
-        qr = button("Show offline QR report") { openQr() }
+        quickQr = button("Quick QR · one photo (summary only)") { openQr(true) }
+        output.addView(quickQr)
+        qr = button("Full offline QR report (all pages)") { openQr(false) }
         output.addView(qr)
         qrPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -100,6 +135,8 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
         }
         val toggle = Button(this).apply {
+            setTextColor(Color.BLACK)
+            backgroundTintList = ColorStateList.valueOf(Color.rgb(203, 225, 224))
             text = "Show raw JSON"
             setOnClickListener {
                 val showing = detail.visibility == View.VISIBLE
@@ -113,6 +150,9 @@ class MainActivity : Activity() {
         summary = card()
         addText(summary, "Results", 20f, text, true)
         addText(summary, "Run an inspection to collect a snapshot.", 15f, muted)
+        savedInstanceState?.getString("baseline")?.let {
+            try { baseline = JSONObject(it) } catch (_: Exception) {}
+        }
         savedInstanceState?.getString("report")?.let {
             // Report data already redacted; restore only session state.
             try { report = JSONObject(it); renderReport() } catch (_: Exception) {}
@@ -124,23 +164,30 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); foreground = true; updateButtons() }
     override fun onPause() {
         foreground = false
+        stopMonitor("paused")
         parked.isChecked = false
         if (::qrPanel.isInitialized) clearQr()
         updateButtons()
         super.onPause()
     }
-    override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { stopMonitor("destroyed"); worker.shutdownNow(); super.onDestroy() }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("scenario", scenario.selectedItemPosition)
         // Bound saved-state size; no persistent background history.
         report?.toString()?.takeIf { it.length <= 100_000 }?.let { outState.putString("report", it) }
+        baseline?.toString()?.takeIf { it.length <= 100_000 }?.let { outState.putString("baseline", it) }
         pendingExport?.takeIf { it.length <= 100_000 }?.let { outState.putString("pendingExport", it) }
     }
 
     private fun runScan() {
         if (!foreground || !parked.isChecked || scanning) return
+        stopMonitor("snapshot")
+        val comparison = baseline
+        val capturedEvents = eventReport()
+        monitorStart = null
+        events = JSONArray()
         scanning = true
         report = null
         detail.text = ""
@@ -151,7 +198,12 @@ class MainActivity : Activity() {
         updateButtons()
         val selected = scenario.selectedItem.toString()
         worker.execute {
-            val result = runCatching { Inspector(applicationContext).scan(selected) }
+            val result = runCatching {
+                Inspector(applicationContext).scan(selected).apply {
+                    if (comparison != null) put("snapshotDiff", SnapshotTools.diff(comparison, this))
+                    if (capturedEvents != null) put("displayEvents", capturedEvents)
+                }
+            }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 scanning = false
@@ -256,6 +308,23 @@ class MainActivity : Activity() {
             val item = candidates.optJSONObject(i) ?: continue
             addText(summary, item.optString("class") + " — " + item.optString("status"), 14f, muted)
         }
+        addText(summary, "Cluster / projection component hints", 16f, accent, true)
+        SnapshotTools.objects(navigation?.optJSONArray("packages")).forEach { p ->
+            val hits = SnapshotTools.objects(p.optJSONArray("clusterComponentHints"))
+            if (hits.isNotEmpty() || p.optBoolean("componentMatchesTruncated")) {
+                addText(summary, p.optString("package") + " · " + p.optInt("matchingComponentCount") + " lexical matches", 14f, text)
+                hits.take(10).forEach { h -> addText(summary, h.optString("kind") + ": " + h.optString("name"), 14f, muted) }
+            }
+        }
+        r.optJSONObject("snapshotDiff")?.let { d ->
+            addText(summary, "Snapshot comparison", 16f, accent, true)
+            addText(summary, d.optString("beforeScenario") + " → " + d.optString("afterScenario") + " · " + d.optInt("changeCount") + " changed fields", 15f, text)
+            SnapshotTools.objects(d.optJSONArray("changes")).take(12).forEach { addText(summary,it.optString("field"),14f,muted) }
+        }
+        r.optJSONObject("displayEvents")?.let { e ->
+            addText(summary, "Display monitor · " + e.optString("stopReason"), 16f, accent, true)
+            addText(summary, (e.optJSONArray("events")?.length() ?: 0).toString() + " callbacks (not proof of content changes)", 14f, muted)
+        }
         addText(summary, "Warnings / errors: $errors", 14f, muted)
         status.text = if (errors == 0) "Snapshot captured. Review before exporting." else "Snapshot captured with $errors warning(s). See JSON."
     }
@@ -266,16 +335,17 @@ class MainActivity : Activity() {
         qrPanel.removeAllViews()
         qrPanel.visibility = View.GONE
     }
-    private fun openQr() {
+    private fun openQr(quick: Boolean) {
         val snapshot = report ?: return
         // Explicit user action; the report may contain platform-supplied identifiers.
         android.app.AlertDialog.Builder(this)
-            .setTitle("Offline QR export")
-            .setMessage("Review raw JSON before sharing. QR pages contain the entire diagnostic report, compressed but not encrypted. Scan only with a trusted local device.")
+            .setTitle(if (quick) "Quick QR export" else "Offline QR export")
+            .setMessage(if (quick) "Compact summary only; omitted details remain in full JSON. Not encrypted. Share only with a trusted device." else "Review raw JSON before sharing. QR pages contain the entire diagnostic report, compressed but not encrypted. Scan only with a trusted local device.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Show QR") { _, _ ->
                 try {
-                    qrPages = ReportQr.pages(snapshot.toString())
+                    qrMode = if (quick) "Quick summary" else "Full report"
+                    qrPages = ReportQr.pages(if (quick) SnapshotTools.quick(snapshot) else snapshot.toString())
                     qrIndex = 0
                     showQrPage()
                 } catch (_: Exception) { clearQr(); status.text = "QR export unavailable. Use Save JSON or photos." }
@@ -285,7 +355,7 @@ class MainActivity : Activity() {
         if (qrPages.isEmpty()) return
         qrPanel.removeAllViews()
         qrPanel.visibility = View.VISIBLE
-        addText(qrPanel, "QR page ${qrIndex + 1} / ${qrPages.size} · " + (report?.optString("scenario") ?: ""), 20f, accent, true)
+        addText(qrPanel, "$qrMode · QR page ${qrIndex + 1} / ${qrPages.size} · " + (report?.optString("scenario") ?: ""), 20f, accent, true)
         addText(qrPanel, "Scan each page with iPhone Shortcuts (Scan QR/Barcode → Copy to Clipboard) or photograph every QR. No link or network needed.", 15f, text)
         val matrix = ReportQr.matrix(qrPages[qrIndex])
         val pixels = IntArray(matrix.width * matrix.height)
@@ -315,7 +385,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.1-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
+                putExtra(Intent.EXTRA_TITLE, "zcluster-v0.2.2-" + rSafeScenario(snapshot.optString("scenario")) + "-" + System.currentTimeMillis() + ".json")
             }, EXPORT_REQUEST)
         } catch (_: Exception) {
             pendingExport = null
@@ -368,7 +438,51 @@ class MainActivity : Activity() {
         save.isEnabled = report != null && !scanning && !exporting
         copy.isEnabled = save.isEnabled
         if (::qr.isInitialized) qr.isEnabled = save.isEnabled && foreground
+        if (::quickQr.isInitialized) quickQr.isEnabled = save.isEnabled && foreground
+        if (::baselineButton.isInitialized) baselineButton.isEnabled = save.isEnabled && foreground
+        if (::monitorButton.isInitialized) monitorButton.isEnabled = foreground && (monitorManager != null || (parked.isChecked && !scanning && !exporting))
         scenario.isEnabled = !scanning
+    }
+
+    private fun recordEvent(kind: String, id: Int) {
+        if (!foreground || monitorManager == null || !parked.isChecked) return
+        if (events.length() >= 64) { monitorOverflow = true; return }
+        events.put(JSONObject().put("kind",kind).put("id",id).put("utc",java.time.Instant.now().toString()))
+        status.text = "Display monitor: " + events.length() + " callback(s). Stop or wait 60 seconds, then Run inspection."
+    }
+    private fun startMonitor() {
+        if (!foreground || !parked.isChecked || scanning || exporting || monitorManager != null) return
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        try {
+            events = JSONArray(); monitorOverflow = false
+            monitorStart = java.time.Instant.now().toString(); monitorEnd = null
+            monitorManager = dm
+            dm.registerDisplayListener(displayListener, mainHandler)
+            mainHandler.postDelayed(timeout, 60_000)
+            monitorButton.text = "Stop display monitor"
+            status.text = "Display monitoring (60 seconds). Remain parked. Connect/disconnect CarPlay from phone if desired."
+        } catch (_: Exception) {
+            stopMonitor("unavailable")
+            status.text = "Display monitor unavailable."
+        }
+        updateButtons()
+    }
+    private fun stopMonitor(reason: String) {
+        val dm = monitorManager ?: return
+        monitorManager = null
+        mainHandler.removeCallbacks(timeout)
+        try { dm.unregisterDisplayListener(displayListener) } catch (_: Exception) {}
+        monitorEnd = java.time.Instant.now().toString()
+        monitorReason = reason
+        if (::monitorButton.isInitialized) monitorButton.text = "Monitor displays (60s, parked)"
+        if (::status.isInitialized) status.text = "Monitor stopped: " + events.length() + " callback(s). Run inspection to include log."
+        updateButtons()
+    }
+    private fun eventReport(): JSONObject? {
+        val start = monitorStart ?: return null
+        return JSONObject().put("startUtc",start).put("endUtc",monitorEnd ?: JSONObject.NULL)
+            .put("stopReason",monitorReason).put("truncated",monitorOverflow).put("events",events)
+            .put("interpretation","Foreground Android display callbacks only; not CarPlay state or pixel changes.")
     }
 
     private fun rSafeScenario(value: String) = value.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
@@ -389,6 +503,8 @@ class MainActivity : Activity() {
     }
     private fun button(title: String, action: () -> Unit) = Button(this).apply {
         text = title; isAllCaps = false; textSize = 16f
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.GRAY, Color.BLACK)))
+        backgroundTintList = ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(Color.rgb(75,85,94), Color.rgb(203,225,224)))
         minHeight = dp(48); setOnClickListener { action() }
     }
     companion object { private const val EXPORT_REQUEST = 401 }

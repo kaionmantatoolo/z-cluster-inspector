@@ -59,6 +59,7 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
         }
         val packages = JSONArray()
         val providers = sortedMapOf<String, MutableSet<String>>()
+        var remainingMatches = 160
         // Bounded inspection avoids overloading a constrained head unit.
         val ordered = candidates.entries.sortedWith(compareByDescending<Map.Entry<String, MutableSet<String>>> {
             it.value.any { reason -> reason.startsWith("declared_") }
@@ -81,6 +82,9 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
             var status = "ok"
             var componentCount = 0
             var componentLimitReached = false
+            var scannedNames = 0
+            var matchingNames = 0
+            val clusterMatches = JSONArray()
             try {
                 val info = pm.getPackageInfo(pkg, PackageManager.GET_META_DATA or PackageManager.GET_ACTIVITIES or
                     PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or
@@ -90,22 +94,39 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
                 metadataKeys(app?.metaData?.keySet())
                 // Only the final library filename; never full filesystem paths.
                 app?.sharedLibraryFiles?.forEach { fingerprint("shared_library_filename", it.substringAfterLast('/')) }
-                val components = mutableListOf<ComponentInfo>()
-                info.activities?.let { components.addAll(it) }
-                info.services?.let { components.addAll(it) }
-                info.receivers?.let { components.addAll(it) }
-                info.providers?.let { components.addAll(it) }
+                val components = mutableListOf<Pair<String, ComponentInfo>>()
+                info.activities?.forEach { components.add("activity" to it) }
+                info.services?.forEach { components.add("service" to it) }
+                info.receivers?.forEach { components.add("receiver" to it) }
+                info.providers?.forEach { components.add("provider" to it) }
                 componentCount = components.size
-                componentLimitReached = componentCount > 300
-                components.sortedBy { it.name }.take(300).forEach {
-                    fingerprint("manifest_component_name", it.name)
-                    metadataKeys(it.metaData?.keySet())
+                // Scan names of all 1,177-style manifests up to a bounded limit.
+                componentLimitReached = componentCount > 2500
+                components.sortedWith(compareBy({ it.second.name }, { it.first })).take(2500).forEach { (kind, component) ->
+                    scannedNames++
+                    val name = component.name ?: return@forEach
+                    fingerprint("manifest_component_name", name)
+                    val keywords = DiscoveryPolicy.clusterKeywords(name)
+                    if (keywords.isNotEmpty()) {
+                        matchingNames++
+                        if (clusterMatches.length() < 40 && remainingMatches > 0) {
+                            clusterMatches.put(JSONObject().put("kind", kind)
+                                .put("name", DiscoveryPolicy.safeText(name))
+                                .put("keywords", JSONArray(keywords)))
+                            remainingMatches--
+                        }
+                    }
+                    // Metadata KEY inspection remains bounded; no values.
+                    if (scannedNames <= 300) metadataKeys(component.metaData?.keySet())
                 }
             } catch (_: PackageManager.NameNotFoundException) { status = "not_visible_or_absent" }
             catch (e: Exception) { status = "partial"; failure("package_metadata", e) }
             packages.put(JSONObject().put("package", pkg).put("reasons", JSONArray(reasons))
                 .put("metadataStatus", status).put("declaredComponentCount", componentCount)
-                .put("componentLimitReached", componentLimitReached).put("providerHints", evidence))
+                .put("componentLimitReached", componentLimitReached).put("scannedComponentNames", scannedNames)
+                .put("metadataKeyLimitReached", componentCount > 300)
+                .put("matchingComponentCount", matchingNames).put("componentMatchesTruncated", matchingNames > clusterMatches.length())
+                .put("clusterComponentHints", clusterMatches).put("providerHints", evidence))
         }
         val summary = JSONArray()
         providers.forEach { (id, pkgs) -> summary.put(JSONObject().put("provider", id)
@@ -115,6 +136,6 @@ internal class NavigationDiscovery(private val pm: PackageManager) {
             .put("candidateCount", candidates.size).put("inspectedCount", packages.length())
             .put("packageLimitReached", candidates.size > maxPackages).put("packages", packages)
             .put("declaredHandlers", handlers).put("providerSummary", summary).put("errors", errors)
-            .put("interpretation", "Identifier hints from visible package and manifest metadata only. No metadata values, APK bytes, installed SDK code or runtime activity inspected. Missing hints do not exclude embedded SDKs or hidden packages. Handler declarations do not show active navigation or access to an instrument cluster.")
+            .put("interpretation", "Identifier hints from visible package and manifest metadata only. No metadata values, APK bytes, installed SDK code or runtime activity inspected. Missing hints do not exclude embedded SDKs or hidden packages. Component name matches are lexical clues only, not callable interfaces or proof of active navigation or cluster access.")
     }
 }
